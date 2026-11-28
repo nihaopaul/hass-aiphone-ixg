@@ -82,6 +82,10 @@ def _display_text(flat: dict[str, Any]) -> str:
     return " – ".join(parts[1:] or parts)
 
 
+def now_iso() -> str:
+    return datetime.now(UTC).isoformat()
+
+
 def _parse_time(value: Any) -> str | None:
     if value is None or value == "":
         return None
@@ -130,6 +134,7 @@ class AiphoneCoordinator:
         self.last_event: dict[str, Any] = {}
         self.last_door_release: dict[str, Any] = {}
         self.last_unlock_reply: dict[str, Any] = {}
+        self.last_unlock_request: dict[str, Any] = {}
         self.auto_answer_enabled: bool = False
         self.auto_unlock_enabled: bool = False
         self._auto_tasks: set[asyncio.Task[Any]] = set()
@@ -400,6 +405,8 @@ class AiphoneCoordinator:
             "SID": now_sid(),
         }
         self.publish({"HEADER": header, "BODY": {"KEYNO": 1}})
+        self.last_unlock_request = {"ts": now_iso(), "cid": call_cid, "key_no": 1}
+        async_dispatcher_send(self.hass, SIGNAL_STATE_UPDATE)
         _LOGGER.info("IXG 26021 SET_UNLOCK_REQ TX cid=%s key=1", call_cid)
 
     # ------------------------------------------------------------------
@@ -624,6 +631,7 @@ class AiphoneCoordinator:
                 flat.get("STS"),
                 cid,
             )
+            async_dispatcher_send(self.hass, SIGNAL_STATE_UPDATE)
         elif mid == "29030":
             _LOGGER.error("IXG app slot was deregistered by the cloud")
             self.hass.bus.async_fire(EVENT_UNREGISTERED, {"device_id": self.device_id})

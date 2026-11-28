@@ -8,9 +8,10 @@ from typing import Any
 from homeassistant.components.lock import LockEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
+from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
-from .const import DOMAIN
+from .const import DOMAIN, SIGNAL_STATE_UPDATE
 from .coordinator import AiphoneCoordinator
 
 _LOGGER = logging.getLogger(__name__)
@@ -51,11 +52,22 @@ class AiphoneDoorLock(LockEntity):
     def is_unlocking(self) -> bool:
         return self._is_unlocking
 
+    async def async_added_to_hass(self) -> None:
+        self.async_on_remove(
+            async_dispatcher_connect(self.hass, SIGNAL_STATE_UPDATE, self._on_update)
+        )
+
+    def _on_update(self) -> None:
+        self.async_write_ha_state()
+
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
-        # The auto-unlock path does not touch this entity's state; expose the
-        # gateway's 27021 reply so a release can still be confirmed in HA.
-        return {"last_unlock_reply": self._coord.last_unlock_reply}
+        # Auto unlock never moves this entity's state; expose the request and
+        # the gateway's 27021 reply so a release can still be confirmed in HA.
+        return {
+            "last_unlock_request": self._coord.last_unlock_request,
+            "last_unlock_reply": self._coord.last_unlock_reply,
+        }
 
     async def async_unlock(self, **kwargs: Any) -> None:
         self._coord.async_unlock_door()
