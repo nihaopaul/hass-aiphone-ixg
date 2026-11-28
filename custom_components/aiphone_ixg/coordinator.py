@@ -5,7 +5,7 @@ import asyncio
 import json
 import logging
 import ssl
-from datetime import UTC, datetime
+from datetime import UTC, datetime, time
 from pathlib import Path
 from typing import Any
 
@@ -14,9 +14,14 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.dispatcher import async_dispatcher_send
+from homeassistant.util.dt import parse_time
 
 from .const import (
     ALPN_PROTO,
+    CONF_AUTO_ANSWER_DELAY,
+    CONF_AUTO_UNLOCK_DELAY,
+    CONF_AUTO_UNLOCK_END,
+    CONF_AUTO_UNLOCK_START,
     CONF_BUILDING_NO,
     CONF_CERT_PEM,
     CONF_CLIID,
@@ -33,6 +38,10 @@ from .const import (
     CONF_TERMINAL_NO,
     CONF_TERMNAME,
     CONF_UNIT_MAC,
+    DEFAULT_AUTO_ANSWER_DELAY,
+    DEFAULT_AUTO_UNLOCK_DELAY,
+    DEFAULT_AUTO_UNLOCK_END,
+    DEFAULT_AUTO_UNLOCK_START,
     DEFAULT_IOT_PORT,
     DOMAIN,
     EVENT_DOOR_RELEASE,
@@ -120,6 +129,10 @@ class AiphoneCoordinator:
         self.last_caller: str = ""
         self.last_event: dict[str, Any] = {}
         self.last_door_release: dict[str, Any] = {}
+        self.auto_answer_enabled: bool = False
+        self.auto_unlock_enabled: bool = False
+        self._auto_tasks: set[asyncio.Task[Any]] = set()
+        self._auto_unlocked_cids: set[str] = set()
         self.last_source_no: str = ""
         self.last_source_cliid: str = ""
         self.last_call_cid: str | None = None
@@ -247,6 +260,91 @@ class AiphoneCoordinator:
         self, duration_s: int = MONITOR_DEFAULT_DURATION_S
     ) -> None:
         self.video.start_monitor(duration_s)
+
+    # ------------------------------------------------------------------
+    # auto answer / auto unlock
+    # ------------------------------------------------------------------
+    @property
+    def _options(self) -> dict[str, Any]:
+        return dict(self.entry.options or {})
+
+    @property
+    def auto_answer_delay(self) -> float:
+        try:
+            return max(0.0, float(self._options.get(CONF_AUTO_ANSWER_DELAY, DEFAULT_AUTO_ANSWER_DELAY)))
+        except (TypeError, ValueError):
+            return DEFAULT_AUTO_ANSWER_DELAY
+
+    @property
+    def auto_unlock_delay(self) -> float:
+        try:
+            return max(0.0, float(self._options.get(CONF_AUTO_UNLOCK_DELAY, DEFAULT_AUTO_UNLOCK_DELAY)))
+        except (TypeError, ValueError):
+            return DEFAULT_AUTO_UNLOCK_DELAY
+
+    @property
+    def auto_unlock_window(self) -> tuple[time, time]:
+        start = parse_time(self._options.get(CONF_AUTO_UNLOCK_START, DEFAULT_AUTO_UNLOCK_START))
+        end = parse_time(self._options.get(CONF_AUTO_UNLOCK_END, DEFAULT_AUTO_UNLOCK_END))
+        if start is None or end is None:
+            return (time(0, 0), time(23, 59, 59))
+        return (start, end)
+
+    def set_auto_answer(self, enabled: bool) -> None:
+        self.auto_answer_enabled = enabled
+        _LOGGER.info("auto answer %s", "enabled" if enabled else "disabled")
+
+    def set_auto_unlock(self, enabled: bool) -> None:
+        self.auto_unlock_enabled = enabled
+        _LOGGER.info("auto unlock %s", "enabled" if enabled else "disabled")
+
+    def _in_unlock_window(self) -> bool:
+        start, end = self.auto_unlock_window
+        now = datetime.now().time()
+        if start <= end:
+            return start <= now <= end
+        return now >= start or now <= end
+
+    def _spawn_auto_task(self, coro: Any) -> None:
+        task = self.hass.async_create_task(coro)
+        self._auto_tasks.add(task)
+        task.add_done_callback(self._auto_tasks.discard)
+
+    def _schedule_auto_handling(self, cid: str) -> None:
+        if self.auto_answer_enabled:
+            self._spawn_auto_task(self._auto_answer(cid))
+        if self.auto_unlock_enabled:
+            self._spawn_auto_task(self._auto_unlock(cid))
+
+    async def _auto_answer(self, cid: str) -> None:
+        await asyncio.sleep(self.auto_answer_delay)
+        if not self.auto_answer_enabled:
+            return
+        if self.doorbell_state != STATE_RINGING or self.last_call_cid != cid:
+            return
+        if self.async_answer_call():
+            _LOGGER.info("auto answer: answered cid=%s", cid[-30:])
+
+    async def _auto_unlock(self, cid: str) -> None:
+        """Fire the door release exactly once for this ring; never lock."""
+        await asyncio.sleep(self.auto_unlock_delay)
+        if not self.auto_unlock_enabled:
+            return
+        if cid in self._auto_unlocked_cids:
+            return
+        if self.last_call_cid != cid or self.doorbell_state == STATE_IDLE:
+            _LOGGER.info("auto unlock: call is no longer active, skipping")
+            return
+        if not self._in_unlock_window():
+            _LOGGER.info(
+                "auto unlock: outside %s-%s, skipping",
+                self._options.get(CONF_AUTO_UNLOCK_START, DEFAULT_AUTO_UNLOCK_START),
+                self._options.get(CONF_AUTO_UNLOCK_END, DEFAULT_AUTO_UNLOCK_END),
+            )
+            return
+        self._auto_unlocked_cids.add(cid)
+        self.async_unlock_door()
+        _LOGGER.info("auto unlock: door released once for cid=%s", cid[-30:])
 
     def async_answer_call(self) -> bool:
         cid = self._active_cid or getattr(self.video, "_mon_cid", None)
@@ -458,6 +556,8 @@ class AiphoneCoordinator:
                 self.hass.async_create_task(
                     self.video.passive_capture(cid, self.last_caller, source_cliid)
                 )
+                if self.auto_answer_enabled or self.auto_unlock_enabled:
+                    self._schedule_auto_handling(cid)
         elif mid == "24002":
             self._set_doorbell(STATE_ANSWERED)
             self._cancel_timer()

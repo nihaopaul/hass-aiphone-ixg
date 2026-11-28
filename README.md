@@ -16,6 +16,7 @@ This is an independent, unofficial project. It is not affiliated with Aiphone.
 - Entrance `camera` / last-snapshot `image` from a receive-only WebRTC capture
 - Last recording sensor (MP4 path)
 - Monitor / Answer buttons
+- Optional **Auto answer** and **Auto unlock** switches (one-shot door release per ring)
 - Direct AWS IoT MQTT: mTLS, ALPN `x-amzn-mqtt-ca`, QoS 1
 
 ## Requirements
@@ -73,6 +74,23 @@ entry. Treat your HA backup as sensitive.
 | `button.…_monitor` | Active monitor capture (the station can take up to ~45 s to send its `30021` media offer) |
 | `button.…_answer` | Answer the ringing call |
 | `button.…_fetch_last_recording` | Download the latest cloud recording |
+| `switch.…_auto_answer` | Answer each door ring automatically |
+| `switch.…_auto_unlock` | Release the door once per ring (no lock command) |
+
+## Auto answer and unlock
+
+Two opt-in switches control what happens when this unit rings:
+
+- **Auto answer** sends `24000` after a short delay so the call is accepted.
+- **Auto unlock** sends the door release (`26021`) **exactly once per ring**. It does not send a lock command afterwards; the relay's own auto-relock is the only lock behaviour.
+
+Both are off by default and restored after a Home Assistant restart. Their delays and the unlock time window are in **Settings → Devices & Services → Aiphone IXG → Configure**:
+
+- Auto answer delay (default 1 s)
+- Auto unlock delay (default 3 s, measured from the ring)
+- Unlock window start/end (default 00:00–23:59, local time)
+
+Auto unlock works independently of auto answer. Outside the window it is skipped, and it is also skipped if the call has already ended. This is useful for letting a visitor in without exposing the release all day, but treat it as a security-sensitive automation.
 
 ## Cloud recordings
 

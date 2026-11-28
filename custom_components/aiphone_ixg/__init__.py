@@ -20,6 +20,7 @@ PLATFORMS: list[Platform] = [
     Platform.IMAGE,
     Platform.LOCK,
     Platform.SENSOR,
+    Platform.SWITCH,
 ]
 
 

@@ -21,5 +21,19 @@
     "abort": {
       "already_configured": "This IXG app slot is already configured."
     }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Auto answer and unlock",
+        "description": "Delays start when the door rings. Auto unlock sends the door release once per ring and never sends a lock command. Outside the time window it is skipped.",
+        "data": {
+          "auto_answer_delay": "Auto answer delay",
+          "auto_unlock_delay": "Auto unlock delay",
+          "auto_unlock_start": "Unlock window start",
+          "auto_unlock_end": "Unlock window end"
+        }
+      }
+    }
   }
 }

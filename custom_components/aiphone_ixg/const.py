@@ -26,6 +26,16 @@ CONF_TERMINAL_NAMES = "terminal_names"
 CONF_ROOM_CLIENT_IDS = "room_client_ids"
 CONF_ROOM_TERMINALS = "room_terminals"
 
+# Config-entry options: auto answer / auto unlock after a door ring
+CONF_AUTO_ANSWER_DELAY = "auto_answer_delay"
+CONF_AUTO_UNLOCK_DELAY = "auto_unlock_delay"
+CONF_AUTO_UNLOCK_START = "auto_unlock_start"
+CONF_AUTO_UNLOCK_END = "auto_unlock_end"
+DEFAULT_AUTO_ANSWER_DELAY = 1.0
+DEFAULT_AUTO_UNLOCK_DELAY = 3.0
+DEFAULT_AUTO_UNLOCK_START = "00:00:00"
+DEFAULT_AUTO_UNLOCK_END = "23:59:59"
+
 # AWS IoT
 DEFAULT_IOT_PORT = 8883
 ALPN_PROTO = "x-amzn-mqtt-ca"

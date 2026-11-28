@@ -12,10 +12,15 @@ from typing import Any
 
 import voluptuous as vol
 from homeassistant import config_entries
+from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
 from homeassistant.helpers import selector
 
 from .const import (
+    CONF_AUTO_ANSWER_DELAY,
+    CONF_AUTO_UNLOCK_DELAY,
+    CONF_AUTO_UNLOCK_END,
+    CONF_AUTO_UNLOCK_START,
     CONF_BUILDING_NAMES,
     CONF_BUILDING_NO,
     CONF_CERT_PEM,
@@ -36,6 +41,10 @@ from .const import (
     CONF_TERMNAME,
     CONF_UNIT_MAC,
     CONFIG_VERSION,
+    DEFAULT_AUTO_ANSWER_DELAY,
+    DEFAULT_AUTO_UNLOCK_DELAY,
+    DEFAULT_AUTO_UNLOCK_END,
+    DEFAULT_AUTO_UNLOCK_START,
     DOMAIN,
 )
 
@@ -82,6 +91,11 @@ class AiphoneIxgConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             data_schema=STEP_USER_DATA_SCHEMA,
             errors=errors,
         )
+
+    @staticmethod
+    @callback
+    def async_get_options_flow(config_entry: config_entries.ConfigEntry) -> AiphoneIxgOptionsFlow:
+        return AiphoneIxgOptionsFlow()
 
     def _parse_credentials(self, raw: str) -> dict[str, Any]:
         try:
@@ -157,3 +171,50 @@ class AiphoneIxgConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
             CONF_ROOM_CLIENT_IDS: [str(x) for x in room_ids],
             CONF_ROOM_TERMINALS: terms,
         }
+
+
+class AiphoneIxgOptionsFlow(config_entries.OptionsFlow):
+    """Delays and time window for auto answer / auto unlock."""
+
+    async def async_step_init(self, user_input: dict[str, Any] | None = None) -> FlowResult:
+        if user_input is not None:
+            return self.async_create_entry(title="", data=user_input)
+
+        opts = self.config_entry.options
+        schema = vol.Schema(
+            {
+                vol.Optional(
+                    CONF_AUTO_ANSWER_DELAY,
+                    default=opts.get(CONF_AUTO_ANSWER_DELAY, DEFAULT_AUTO_ANSWER_DELAY),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0,
+                        max=60,
+                        step=0.5,
+                        mode=selector.NumberSelectorMode.BOX,
+                        unit_of_measurement="s",
+                    )
+                ),
+                vol.Optional(
+                    CONF_AUTO_UNLOCK_DELAY,
+                    default=opts.get(CONF_AUTO_UNLOCK_DELAY, DEFAULT_AUTO_UNLOCK_DELAY),
+                ): selector.NumberSelector(
+                    selector.NumberSelectorConfig(
+                        min=0,
+                        max=60,
+                        step=0.5,
+                        mode=selector.NumberSelectorMode.BOX,
+                        unit_of_measurement="s",
+                    )
+                ),
+                vol.Optional(
+                    CONF_AUTO_UNLOCK_START,
+                    default=opts.get(CONF_AUTO_UNLOCK_START, DEFAULT_AUTO_UNLOCK_START),
+                ): selector.TimeSelector(),
+                vol.Optional(
+                    CONF_AUTO_UNLOCK_END,
+                    default=opts.get(CONF_AUTO_UNLOCK_END, DEFAULT_AUTO_UNLOCK_END),
+                ): selector.TimeSelector(),
+            }
+        )
+        return self.async_show_form(step_id="init", data_schema=schema)
