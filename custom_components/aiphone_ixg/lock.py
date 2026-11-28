@@ -51,6 +51,12 @@ class AiphoneDoorLock(LockEntity):
     def is_unlocking(self) -> bool:
         return self._is_unlocking
 
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        # The auto-unlock path does not touch this entity's state; expose the
+        # gateway's 27021 reply so a release can still be confirmed in HA.
+        return {"last_unlock_reply": self._coord.last_unlock_reply}
+
     async def async_unlock(self, **kwargs: Any) -> None:
         self._coord.async_unlock_door()
         self._is_locked = False

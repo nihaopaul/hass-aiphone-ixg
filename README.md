@@ -92,6 +92,8 @@ Both are off by default and restored after a Home Assistant restart. Their delay
 
 Auto unlock works independently of auto answer. Outside the window it is skipped, and it is also skipped if the call has already ended. This is useful for letting a visitor in without exposing the release all day, but treat it as a security-sensitive automation.
 
+The release is sent as a single `26021` with `PROPID`, `CLIID`, the ring's `CID`, and `BODY.KEYNO: 1`, matching the official app byte-for-byte. No lock command follows. The gateway's `27021` reply is logged and exposed as the `last_unlock_reply` attribute on the door lock entity, so you can confirm a release even though auto unlock never moves the lock entity itself.
+
 ## Cloud recordings
 
 The integration can download the cloud’s **video-only recording** of a call even when another phone app answered and took the live video slot.

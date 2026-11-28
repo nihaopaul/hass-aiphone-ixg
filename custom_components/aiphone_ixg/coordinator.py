@@ -129,6 +129,7 @@ class AiphoneCoordinator:
         self.last_caller: str = ""
         self.last_event: dict[str, Any] = {}
         self.last_door_release: dict[str, Any] = {}
+        self.last_unlock_reply: dict[str, Any] = {}
         self.auto_answer_enabled: bool = False
         self.auto_unlock_enabled: bool = False
         self._auto_tasks: set[asyncio.Task[Any]] = set()
@@ -311,6 +312,13 @@ class AiphoneCoordinator:
         task.add_done_callback(self._auto_tasks.discard)
 
     def _schedule_auto_handling(self, cid: str) -> None:
+        _LOGGER.info(
+            "auto handling for cid=%s: answer=%s unlock=%s delay=%.1fs",
+            cid[-30:],
+            self.auto_answer_enabled,
+            self.auto_unlock_enabled,
+            self.auto_unlock_delay,
+        )
         if self.auto_answer_enabled:
             self._spawn_auto_task(self._auto_answer(cid))
         if self.auto_unlock_enabled:
@@ -343,7 +351,7 @@ class AiphoneCoordinator:
             )
             return
         self._auto_unlocked_cids.add(cid)
-        self.async_unlock_door()
+        self.async_unlock_door(cid)
         _LOGGER.info("auto unlock: door released once for cid=%s", cid[-30:])
 
     def async_answer_call(self) -> bool:
@@ -375,22 +383,24 @@ class AiphoneCoordinator:
         _LOGGER.info("IXG 24000 RSLT=200 answer sent for cid=%s", str(cid)[-30:])
         return True
 
-    def async_unlock_door(self) -> None:
+    def async_unlock_door(self, cid: str | None = None) -> None:
+        """Send one door-release request, matching the official app's 26021."""
+        call_cid = cid or self._active_cid or self.last_call_cid
+        if not call_cid:
+            call_cid = f"{self.property_id}-{self.cliid}-{now_sid()}"
         header = {
             "MID": "26021",
+            "PROPID": self.property_id,
+            "CLIID": self.cliid,
+            "CID": call_cid,
+            "RSLT": 0,
+            "RCVTPC": self.rcvtpc,
             "VER": "1.0",
             "SYS": "3",
-            "CLIID": self.cliid,
-            "RCVTPC": self.rcvtpc,
-            "RLS": "0",
-            "RSLT": 0,
-            "LEN": 0,
             "SID": now_sid(),
         }
-        if self._active_cid:
-            header["CID"] = self._active_cid
         self.publish({"HEADER": header, "BODY": {"KEYNO": 1}})
-        _LOGGER.info("IXG 26021 SET_UNLOCK_REQ sent")
+        _LOGGER.info("IXG 26021 SET_UNLOCK_REQ TX cid=%s key=1", call_cid)
 
     # ------------------------------------------------------------------
     # filtering
@@ -600,6 +610,20 @@ class AiphoneCoordinator:
             }
             self.last_event = self.last_door_release
             self.hass.bus.async_fire(EVENT_DOOR_RELEASE, {**self.last_door_release, "raw": raw})
+        elif mid == "27021":
+            self.last_unlock_reply = {
+                "ts": now,
+                "cid": cid,
+                "result": flat.get("RSLT"),
+                "status": flat.get("STS"),
+                "key_no": flat.get("KEYNO"),
+            }
+            _LOGGER.info(
+                "IXG 27021 unlock reply RSLT=%s STS=%s cid=%s",
+                flat.get("RSLT"),
+                flat.get("STS"),
+                cid,
+            )
         elif mid == "29030":
             _LOGGER.error("IXG app slot was deregistered by the cloud")
             self.hass.bus.async_fire(EVENT_UNREGISTERED, {"device_id": self.device_id})
