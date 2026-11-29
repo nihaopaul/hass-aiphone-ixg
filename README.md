@@ -98,7 +98,7 @@ The release is sent as a single `26021` with `PROPID`, `CLIID`, the ring's `CID`
 
 The integration can download the cloud’s **video-only recording** of a call even when another phone app answered and took the live video slot.
 
-- **Automatic:** on `24003`/`24004` (call ended/cancelled) the coordinator waits 8 s and fetches the call’s RECID via `23041 → 30011 → 31011 → 30012`. It retries up to three times. The saved `cloud-<time>-<recid>.mp4` becomes the newest recording, so the camera/image/sensor update automatically.
+- **Automatic:** on `24003`/`24004` (call ended/cancelled), or when an unanswered ring hits the 45 s local timeout, the coordinator waits 8 s and fetches the call’s RECID via `23041 → 30011 → 31011 → 30012`. It retries up to three times. The saved `cloud-<time>-<recid>.mp4` becomes the newest recording, so the camera/image/sensor update automatically.
 - **Manual:** `button.…_fetch_last_recording` or the service:
 
 ```yaml

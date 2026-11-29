@@ -679,6 +679,10 @@ class AiphoneCoordinator:
         if self.doorbell_state == STATE_RINGING:
             _LOGGER.info("IXG doorbell timeout → idle")
             self._set_doorbell(STATE_IDLE)
+            # Unanswered rings often end with only this local timeout, not a
+            # 24003/24004. The cloud still records the call, so fetch it.
+            if self.last_call_cid:
+                self.hass.async_create_task(self._auto_fetch_cloud(self.last_call_cid))
 
     @callback
     def _on_recording_ready(self) -> None:
