@@ -18,6 +18,7 @@ from homeassistant.helpers import selector
 
 from .const import (
     CONF_AUTO_ANSWER_DELAY,
+    CONF_AUTO_UNLOCK_ANSWER,
     CONF_AUTO_UNLOCK_DELAY,
     CONF_AUTO_UNLOCK_END,
     CONF_AUTO_UNLOCK_START,
@@ -42,6 +43,7 @@ from .const import (
     CONF_UNIT_MAC,
     CONFIG_VERSION,
     DEFAULT_AUTO_ANSWER_DELAY,
+    DEFAULT_AUTO_UNLOCK_ANSWER,
     DEFAULT_AUTO_UNLOCK_DELAY,
     DEFAULT_AUTO_UNLOCK_END,
     DEFAULT_AUTO_UNLOCK_START,
@@ -207,6 +209,10 @@ class AiphoneIxgOptionsFlow(config_entries.OptionsFlow):
                         unit_of_measurement="s",
                     )
                 ),
+                vol.Optional(
+                    CONF_AUTO_UNLOCK_ANSWER,
+                    default=opts.get(CONF_AUTO_UNLOCK_ANSWER, DEFAULT_AUTO_UNLOCK_ANSWER),
+                ): selector.BooleanSelector(),
                 vol.Optional(
                     CONF_AUTO_UNLOCK_START,
                     default=opts.get(CONF_AUTO_UNLOCK_START, DEFAULT_AUTO_UNLOCK_START),

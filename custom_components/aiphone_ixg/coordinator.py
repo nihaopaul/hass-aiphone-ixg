@@ -19,6 +19,7 @@ from homeassistant.util.dt import parse_time
 from .const import (
     ALPN_PROTO,
     CONF_AUTO_ANSWER_DELAY,
+    CONF_AUTO_UNLOCK_ANSWER,
     CONF_AUTO_UNLOCK_DELAY,
     CONF_AUTO_UNLOCK_END,
     CONF_AUTO_UNLOCK_START,
@@ -39,6 +40,7 @@ from .const import (
     CONF_TERMNAME,
     CONF_UNIT_MAC,
     DEFAULT_AUTO_ANSWER_DELAY,
+    DEFAULT_AUTO_UNLOCK_ANSWER,
     DEFAULT_AUTO_UNLOCK_DELAY,
     DEFAULT_AUTO_UNLOCK_END,
     DEFAULT_AUTO_UNLOCK_START,
@@ -289,6 +291,13 @@ class AiphoneCoordinator:
             return DEFAULT_AUTO_UNLOCK_DELAY
 
     @property
+    def auto_unlock_answer(self) -> bool:
+        value = self._options.get(CONF_AUTO_UNLOCK_ANSWER, DEFAULT_AUTO_UNLOCK_ANSWER)
+        if isinstance(value, str):
+            return value.strip().lower() not in ("0", "false", "off", "no")
+        return bool(value)
+
+    @property
     def auto_unlock_window(self) -> tuple[time, time]:
         start = parse_time(self._options.get(CONF_AUTO_UNLOCK_START, DEFAULT_AUTO_UNLOCK_START))
         end = parse_time(self._options.get(CONF_AUTO_UNLOCK_END, DEFAULT_AUTO_UNLOCK_END))
@@ -339,7 +348,19 @@ class AiphoneCoordinator:
             _LOGGER.info("auto answer: answered cid=%s", cid[-30:])
 
     async def _auto_unlock(self, cid: str) -> None:
-        """Fire the door release exactly once for this ring; never lock."""
+        """Answer if needed, then fire the door release once; never lock."""
+        if cid in self._auto_unlocked_cids:
+            return
+        # The gateway rejects app unlocks when the call has not been answered.
+        # Answer immediately unless the auto-answer switch already handles it.
+        if (
+            self.auto_unlock_answer
+            and not self.auto_answer_enabled
+            and self.doorbell_state == STATE_RINGING
+            and self.last_call_cid == cid
+        ):
+            if self.async_answer_call():
+                _LOGGER.info("auto unlock: answered first cid=%s", cid[-30:])
         await asyncio.sleep(self.auto_unlock_delay)
         if not self.auto_unlock_enabled:
             return
@@ -348,6 +369,12 @@ class AiphoneCoordinator:
         if self.last_call_cid != cid or self.doorbell_state == STATE_IDLE:
             _LOGGER.info("auto unlock: call is no longer active, skipping")
             return
+        # Auto answer may have a longer delay than auto unlock; make sure the
+        # call is answered before sending 26021.
+        if self.doorbell_state == STATE_RINGING and self.auto_unlock_answer:
+            if self.async_answer_call():
+                _LOGGER.info("auto unlock: answered late cid=%s", cid[-30:])
+                await asyncio.sleep(1.0)
         if not self._in_unlock_window():
             _LOGGER.info(
                 "auto unlock: outside %s-%s, skipping",
