@@ -211,7 +211,10 @@ class AiphoneIxgOptionsFlow(config_entries.OptionsFlow):
                 ),
                 vol.Optional(
                     CONF_AUTO_UNLOCK_REQUIRE_ANSWERED,
-                    default=opts.get(CONF_AUTO_UNLOCK_ANSWER, DEFAULT_AUTO_UNLOCK_ANSWER),
+                    default=opts.get(
+                        CONF_AUTO_UNLOCK_REQUIRE_ANSWERED,
+                        DEFAULT_AUTO_UNLOCK_REQUIRE_ANSWERED,
+                    ),
                 ): selector.BooleanSelector(),
                 vol.Optional(
                     CONF_AUTO_UNLOCK_START,
