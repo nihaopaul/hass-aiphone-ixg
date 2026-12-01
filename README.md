@@ -82,13 +82,13 @@ entry. Treat your HA backup as sensitive.
 Two opt-in switches control what happens when this unit rings:
 
 - **Auto answer** sends `24000` after a short delay so the call is accepted.
-- **Auto unlock** answers the call first (the gateway rejects app unlocks on an unanswered call), then sends the door release (`26021`) **exactly once per ring, 2 s after the ring**. It does not send a lock command afterwards; the relay's own auto-relock is the only lock behaviour.
+- **Auto unlock** waits for the call to be **answered** (the gateway rejects `26021` with `RSLT=2` on a ringing call), then sends the door release **exactly once per ring, 2 s after the ring**. If nobody answers before the 45 s ring timeout, it sends nothing. It does not send a lock command afterwards; the relay's own auto-relock is the only lock behaviour.
 
 Both are off by default and restored after a Home Assistant restart. Their delays and the unlock time window are in **Settings → Devices & Services → Aiphone IXG → Configure**:
 
 - Auto answer delay (default 1 s)
 - Auto unlock delay (default 2 s, measured from the ring)
-- Answer before unlock (default on; disables the answer only if your gateway accepts unlocks on a ringing call)
+- Wait for the call to be answered (default on; disable only if your gateway accepts unlocks on a ringing call)
 - Unlock window start/end (default 00:00–23:59, local time)
 
 Auto unlock works independently of auto answer. Outside the window it is skipped, and it is also skipped if the call has already ended. This is useful for letting a visitor in without exposing the release all day, but treat it as a security-sensitive automation.
