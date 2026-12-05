@@ -350,33 +350,39 @@ class AiphoneCoordinator:
         if self.async_answer_call():
             _LOGGER.info("auto answer: answered cid=%s", cid[-30:])
 
+    async def _ensure_monitor_cid(self, timeout: float = 12.0) -> str | None:
+        """Start (or reuse) a monitor session and return its cid.
+
+        The gateway accepts 26021 only while the client has an active media
+        session, and it matches the request against that session's cid.  The
+        official app therefore monitors the entrance and releases with the
+        monitor cid (``<prop>-<cliid>-<timestamp>``), not the doorbell cid.
+        """
+        video = self.video
+        # A ring capture holds the single media slot; release it so the
+        # monitor (which carries the release rights) can start.
+        if video._lock.locked() and getattr(video, "_passive_cid", None):
+            _LOGGER.info("auto unlock: stopping ring capture to start monitor")
+            await video.cancel_passive()
+        if not (video._mon_task and not video._mon_task.done()):
+            await self.async_start_monitor()
+        deadline = self.hass.loop.time() + timeout
+        while self.hass.loop.time() < deadline:
+            mon_cid = video._mon_cid
+            if mon_cid:
+                for pc in (getattr(video, "_mon_pc2", None), getattr(video, "_mon_pc1", None)):
+                    if pc is not None and pc.connectionState == "connected":
+                        return mon_cid
+            await asyncio.sleep(0.2)
+        return video._mon_cid
+
     async def _auto_unlock(self, cid: str) -> None:
-        """Release the door once, normally only after the call is answered."""
+        """Release the door once, using an active monitor session."""
         if cid in self._auto_unlocked_cids:
             return
         started = self.hass.loop.time()
 
-        if self.auto_unlock_require_answered:
-            # The gateway rejects 26021 on a ringing call (RSLT=2). Wait for
-            # 24002/answered, which happens when this slot or another app
-            # answers the call.
-            deadline = started + RING_TIMEOUT_S
-            while True:
-                if not self.auto_unlock_enabled or self.last_call_cid != cid:
-                    return
-                if self.doorbell_state == STATE_ANSWERED:
-                    _LOGGER.info("auto unlock: call answered cid=%s", cid[-30:])
-                    break
-                if self.doorbell_state == STATE_IDLE:
-                    _LOGGER.info("auto unlock: call ended before answer, skipping")
-                    return
-                if self.hass.loop.time() >= deadline:
-                    _LOGGER.info("auto unlock: call was never answered, skipping")
-                    return
-                await asyncio.sleep(0.25)
-
-        # Keep the configured delay measured from the ring; if answering took
-        # longer, release immediately.
+        # Keep the configured delay measured from the ring.
         remaining = self.auto_unlock_delay - (self.hass.loop.time() - started)
         if remaining > 0:
             await asyncio.sleep(remaining)
@@ -393,9 +399,18 @@ class AiphoneCoordinator:
                 self._options.get(CONF_AUTO_UNLOCK_END, DEFAULT_AUTO_UNLOCK_END),
             )
             return
+
+        mon_cid = await self._ensure_monitor_cid()
+        if not mon_cid:
+            _LOGGER.warning("auto unlock: monitor session did not start, skipping")
+            return
         self._auto_unlocked_cids.add(cid)
-        self.async_unlock_door(cid)
-        _LOGGER.info("auto unlock: door released once for cid=%s", cid[-30:])
+        self.async_unlock_door(mon_cid)
+        _LOGGER.info(
+            "auto unlock: door released once for ring=%s monitor=%s",
+            cid[-30:],
+            mon_cid[-30:],
+        )
 
     def async_answer_call(self) -> bool:
         cid = self._active_cid or getattr(self.video, "_mon_cid", None)
@@ -428,7 +443,7 @@ class AiphoneCoordinator:
 
     def async_unlock_door(self, cid: str | None = None) -> None:
         """Send one door-release request, matching the official app's 26021."""
-        call_cid = cid or self._active_cid or self.last_call_cid
+        call_cid = cid or self.video._mon_cid or self._active_cid or self.last_call_cid
         if not call_cid:
             call_cid = f"{self.property_id}-{self.cliid}-{now_sid()}"
         header = {

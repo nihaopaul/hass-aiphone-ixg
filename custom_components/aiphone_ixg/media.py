@@ -647,6 +647,16 @@ class VideoCapture:
             except asyncio.CancelledError:
                 pass
 
+    async def cancel_passive(self) -> None:
+        """Ask an in-flight ring capture to stop and wait for the media slot."""
+        stop = self._passive_stop
+        if stop is not None:
+            stop.set()
+        for _ in range(50):
+            if not self._lock.locked():
+                return
+            await asyncio.sleep(0.1)
+
     async def monitor_capture(self, duration_s: int = MONITOR_DEFAULT_DURATION_S) -> None:
         if self._lock.locked():
             _LOGGER.info("monitor: another capture (ring) is in progress; skipping")

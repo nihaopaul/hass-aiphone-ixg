@@ -8,3 +8,4 @@ unit-qr.*
 node_modules/
 .DS_Store
 .ruff_cache/
+DO_NOT_UPLOAD/
