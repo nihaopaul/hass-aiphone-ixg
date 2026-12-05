@@ -361,9 +361,13 @@ class AiphoneCoordinator:
         video = self.video
         # A ring capture holds the single media slot; release it so the
         # monitor (which carries the release rights) can start.
-        if video._lock.locked() and getattr(video, "_passive_cid", None):
-            _LOGGER.info("auto unlock: stopping ring capture to start monitor")
+        if video._lock.locked():
+            _LOGGER.info("auto unlock: waiting for the media slot")
             await video.cancel_passive()
+            for _ in range(100):
+                if not video._lock.locked():
+                    break
+                await asyncio.sleep(0.2)
         if not (video._mon_task and not video._mon_task.done()):
             await self.async_start_monitor()
         deadline = self.hass.loop.time() + timeout
@@ -623,9 +627,12 @@ class AiphoneCoordinator:
                 # On 23001 CLIID is the calling (entrance) station. On 24000 it
                 # is the receiving app slot, so it is not the peer client id.
                 source_cliid = str(head.get("CLIID") or "") if mid == "23001" else None
-                self.hass.async_create_task(
-                    self.video.passive_capture(cid, self.last_caller, source_cliid)
-                )
+                # When auto unlock is enabled the monitor must own the single
+                # media slot; a ring capture would block it.
+                if not self.auto_unlock_enabled:
+                    self.hass.async_create_task(
+                        self.video.passive_capture(cid, self.last_caller, source_cliid)
+                    )
                 if self.auto_answer_enabled or self.auto_unlock_enabled:
                     self._schedule_auto_handling(cid)
         elif mid == "24002":

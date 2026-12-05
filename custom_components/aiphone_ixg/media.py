@@ -652,7 +652,7 @@ class VideoCapture:
         stop = self._passive_stop
         if stop is not None:
             stop.set()
-        for _ in range(50):
+        for _ in range(200):
             if not self._lock.locked():
                 return
             await asyncio.sleep(0.1)
