@@ -671,6 +671,81 @@ class VideoCapture:
             finally:
                 await self._monitor_teardown()
 
+    def _local_ip(self) -> str:
+        import socket
+
+        try:
+            sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                sock.connect(("8.8.8.8", 80))
+                return sock.getsockname()[0]
+            finally:
+                sock.close()
+        except OSError:
+            return "0.0.0.0"
+
+    def _cert_fingerprint(self) -> str:
+        try:
+            from cryptography import x509
+            from cryptography.hazmat.primitives import hashes
+
+            cert = x509.load_pem_x509_certificate(self.coord._cert_pem.encode())
+            return ":".join(f"{b:02X}" for b in cert.fingerprint(hashes.SHA256()))
+        except Exception:
+            _LOGGER.warning("monitor: could not derive certificate fingerprint", exc_info=True)
+            return ":".join(["00"] * 32)
+
+    async def _monitor_audio_offer(self, cid: str) -> None:
+        """Send the app's 30001 audio offer and wait for the 31001 answer."""
+        sdp = "\r\n".join(
+            [
+                "v=0",
+                "o=- 1 1 IN IP4 0.0.0.0",
+                "s=-",
+                "c=IN IP4 0.0.0.0",
+                "t=0 0",
+                "a=group:BUNDLE audio",
+                "a=ice-ufrag:abcd",
+                "a=ice-pwd:abcdefghijklmnopqrstuvwx",
+                f"a=fingerprint:sha-256 {self._cert_fingerprint()}",
+                "a=setup:actpass",
+                "m=audio 9 UDP/TLS/RTP/SAVP 0 100",
+                "a=rtpmap:0 PCMU/8000",
+                "a=rtpmap:100 ulpfec/8000",
+                "a=sendonly",
+                "a=mid:audio",
+                "a=rtcp-mux",
+                "a=ssrc:12345",
+                f"a=candidate:1 1 UDP 2113929471 {self._local_ip()} 9 typ host",
+                "",
+            ]
+        )
+        self.coord.publish(
+            {
+                "HEADER": {
+                    "MID": "30001",
+                    "PROPID": self.coord.property_id,
+                    "CLIID": self.coord.cliid,
+                    "CID": cid,
+                    "RSLT": 0,
+                    "RCVTPC": self.coord.client_topic,
+                    "RLS": "0",
+                    "TMKIND": 19,
+                    "MEDIATYPE": 1,
+                    "VER": "1.0",
+                    "SYS": "3",
+                    "LEN": len(sdp),
+                    "SID": now_sid(),
+                },
+                "BODY": {"SDP": sdp},
+            }
+        )
+        try:
+            await asyncio.wait_for(asyncio.shield(self._mon_fut_31001), timeout=8)
+            _LOGGER.info("monitor: 30001 audio offer accepted")
+        except TimeoutError:
+            _LOGGER.warning("monitor: 31001 audio-offer timeout; continuing")
+
     async def _monitor_run(self, duration_s: int) -> None:
         # IXG monitor media arrives one of two ways:
         #   1. the station sends MID 30021 with an SDP offer (direct/LAN path),
@@ -701,8 +776,14 @@ class VideoCapture:
         loop = asyncio.get_event_loop()
         self._mon_fut_30021 = loop.create_future()
         self._mon_fut_24021 = loop.create_future()
+        self._mon_fut_31001 = loop.create_future()
         self._mon_fut_31011 = loop.create_future()
         self._mon_fut_31012 = loop.create_future()
+
+        # Open the station's audio/media path before requesting the monitor.
+        # The official app sends 30001 first; without it the station answers
+        # 24021 with 480/486 and never grants media.
+        await self._monitor_audio_offer(cid)
 
         if not self.coord.last_source_no:
             _LOGGER.warning(
